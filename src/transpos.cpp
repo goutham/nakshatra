@@ -31,12 +31,12 @@ std::optional<TTData> TranspositionTable::Get(U64 zkey) {
     if (tt_entry.data.is_valid() && ZKey(tt_entry) == zkey) {
       tt_entry.data.epoch = epoch_;
       SetZKey(zkey, tt_entry);
-      ++hits_;
+      hits_.fetch_add(1, std::memory_order_relaxed);
       bucket.tt_entries[i] = tt_entry;
       return tt_entry.data;
     }
   }
-  ++misses_;
+  misses_.fetch_add(1, std::memory_order_relaxed);
   return std::nullopt;
 }
 
@@ -46,7 +46,7 @@ void TranspositionTable::Put(int score, NodeType node_type, int depth, U64 zkey,
   for (int i = 0; i < 4; ++i) {
     TTEntry& tt_entry = bucket.tt_entries[i];
     if (!tt_entry.data.is_valid() || ZKey(tt_entry) == zkey) {
-      ++new_puts_;
+      new_puts_.fetch_add(1, std::memory_order_relaxed);
       Set(score, node_type, depth, zkey, best_move, tt_entry);
       return;
     }
@@ -54,7 +54,7 @@ void TranspositionTable::Put(int score, NodeType node_type, int depth, U64 zkey,
   for (int i = 0; i < 4; ++i) {
     TTEntry& tt_entry = bucket.tt_entries[i];
     if (tt_entry.data.epoch < epoch_) {
-      ++old_replace_;
+      old_replace_.fetch_add(1, std::memory_order_relaxed);
       Set(score, node_type, depth, zkey, best_move, tt_entry);
       return;
     }
@@ -66,7 +66,7 @@ void TranspositionTable::Put(int score, NodeType node_type, int depth, U64 zkey,
       shallow_entry = &tt_entry;
     }
   }
-  ++depth_replace_;
+  depth_replace_.fetch_add(1, std::memory_order_relaxed);
   Set(score, node_type, depth, zkey, best_move, *shallow_entry);
 }
 
@@ -95,14 +95,19 @@ double TranspositionTable::UtilizationFactor() const {
 void TranspositionTable::LogStats() const {
   using std::cout;
   using std::endl;
-  cout << "# Transpos hits:\t" << hits_ << endl;
-  cout << "# Transpos misses:\t" << misses_ << endl;
+  const auto hits = hits_.load(std::memory_order_relaxed);
+  const auto misses = misses_.load(std::memory_order_relaxed);
+  const auto new_puts = new_puts_.load(std::memory_order_relaxed);
+  const auto old_replace = old_replace_.load(std::memory_order_relaxed);
+  const auto depth_replace = depth_replace_.load(std::memory_order_relaxed);
+  cout << "# Transpos hits:\t" << hits << endl;
+  cout << "# Transpos misses:\t" << misses << endl;
   cout << "# Transpos util %:\t" << UtilizationFactor() << endl;
-  if (hits_ + misses_ > 0) {
-    cout << "# Transpos hits %:\t" << (100.0 * (hits_)) / (hits_ + misses_)
+  if (hits + misses > 0) {
+    cout << "# Transpos hits %:\t" << (100.0 * (hits)) / (hits + misses)
          << endl;
   }
-  cout << "# Transpos new entries:\t" << new_puts_ << endl;
-  cout << "# Transpos old replace:\t" << old_replace_ << endl;
-  cout << "# Transpos depth replace:\t" << depth_replace_ << endl;
+  cout << "# Transpos new entries:\t" << new_puts << endl;
+  cout << "# Transpos old replace:\t" << old_replace << endl;
+  cout << "# Transpos depth replace:\t" << depth_replace << endl;
 }
