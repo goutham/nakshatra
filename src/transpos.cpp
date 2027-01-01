@@ -22,7 +22,7 @@ TranspositionTable::TranspositionTable(int size) : size_(size) {
   tt_buckets_ = new TTBucket[size_];
 }
 
-TranspositionTable::~TranspositionTable() { delete tt_buckets_; }
+TranspositionTable::~TranspositionTable() { delete[] tt_buckets_; }
 
 std::optional<TTData> TranspositionTable::Get(U64 zkey) {
   TTBucket& bucket = tt_buckets_[hash(zkey)];
