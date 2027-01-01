@@ -29,10 +29,12 @@ std::optional<TTData> TranspositionTable::Get(U64 zkey) {
   for (int i = 0; i < 4; ++i) {
     TTEntry tt_entry = bucket.tt_entries[i];
     if (tt_entry.data.is_valid() && ZKey(tt_entry) == zkey) {
-      tt_entry.data.epoch = epoch_;
-      SetZKey(zkey, tt_entry);
+      if (tt_entry.data.epoch != epoch_) {
+        tt_entry.data.epoch = epoch_;
+        SetZKey(zkey, tt_entry);
+        bucket.tt_entries[i] = tt_entry;
+      }
       hits_.fetch_add(1, std::memory_order_relaxed);
-      bucket.tt_entries[i] = tt_entry;
       return tt_entry.data;
     }
   }
