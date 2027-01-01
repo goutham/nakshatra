@@ -27,12 +27,12 @@ TranspositionTable::~TranspositionTable() { delete tt_buckets_; }
 std::optional<TTData> TranspositionTable::Get(U64 zkey) {
   TTBucket& bucket = tt_buckets_[hash(zkey)];
   for (int i = 0; i < 4; ++i) {
-    TTEntry tt_entry = bucket.tt_entries[i];
+    TTEntry tt_entry = bucket.tt_entries[i].Load();
     if (tt_entry.data.is_valid() && ZKey(tt_entry) == zkey) {
       if (tt_entry.data.epoch != epoch_) {
         tt_entry.data.epoch = epoch_;
         SetZKey(zkey, tt_entry);
-        bucket.tt_entries[i] = tt_entry;
+        bucket.tt_entries[i].Store(tt_entry);
       }
       hits_.fetch_add(1, std::memory_order_relaxed);
       return tt_entry.data;
@@ -45,48 +45,51 @@ std::optional<TTData> TranspositionTable::Get(U64 zkey) {
 void TranspositionTable::Put(int score, NodeType node_type, int depth, U64 zkey,
                              Move best_move) {
   TTBucket& bucket = tt_buckets_[hash(zkey)];
-  for (int i = 0; i < 4; ++i) {
-    TTEntry& tt_entry = bucket.tt_entries[i];
-    if (!tt_entry.data.is_valid() || ZKey(tt_entry) == zkey) {
+  TTSlot* old = nullptr;
+  TTSlot* shallow = nullptr;
+  uint8_t min_depth = 0;
+  for (auto& slot : bucket.tt_entries) {
+    const TTEntry entry = slot.Load();
+    if (!entry.data.is_valid() || ZKey(entry) == zkey) {
       new_puts_.fetch_add(1, std::memory_order_relaxed);
-      Set(score, node_type, depth, zkey, best_move, tt_entry);
+      Set(score, node_type, depth, zkey, best_move, slot);
       return;
     }
-  }
-  for (int i = 0; i < 4; ++i) {
-    TTEntry& tt_entry = bucket.tt_entries[i];
-    if (tt_entry.data.epoch < epoch_) {
-      old_replace_.fetch_add(1, std::memory_order_relaxed);
-      Set(score, node_type, depth, zkey, best_move, tt_entry);
-      return;
+    if (!old && entry.data.epoch < epoch_) {
+      old = &slot;
+    }
+    if (!shallow || entry.data.depth < min_depth) {
+      shallow = &slot;
+      min_depth = entry.data.depth;
     }
   }
-  TTEntry* shallow_entry = &bucket.tt_entries[0];
-  for (int i = 1; i < 4; ++i) {
-    TTEntry& tt_entry = bucket.tt_entries[i];
-    if (tt_entry.data.depth < shallow_entry->data.depth) {
-      shallow_entry = &tt_entry;
-    }
+  if (old) {
+    old_replace_.fetch_add(1, std::memory_order_relaxed);
+    Set(score, node_type, depth, zkey, best_move, *old);
+  } else {
+    depth_replace_.fetch_add(1, std::memory_order_relaxed);
+    Set(score, node_type, depth, zkey, best_move, *shallow);
   }
-  depth_replace_.fetch_add(1, std::memory_order_relaxed);
-  Set(score, node_type, depth, zkey, best_move, *shallow_entry);
 }
 
 void TranspositionTable::Set(int score, NodeType node_type, int depth, U64 zkey,
-                             Move best_move, TTEntry& tt_entry) {
+                             Move best_move, TTSlot& slot) {
+  TTEntry tt_entry{};
   tt_entry.data.best_move = best_move;
   tt_entry.data.score = score;
   tt_entry.data.depth = depth;
   tt_entry.data.epoch = epoch_;
   tt_entry.data.flags = (uint16_t(node_type) << 1) | (0x1);
   SetZKey(zkey, tt_entry);
+  slot.Store(tt_entry);
 }
 
 double TranspositionTable::UtilizationFactor() const {
   unsigned int num_filled_entries = 0;
   for (int i = 0; i < size_; ++i) {
     for (int j = 0; j < 4; ++j) {
-      if (tt_buckets_[i].tt_entries[j].data.is_valid()) {
+      if (tt_buckets_[i].tt_entries[j].data.load(std::memory_order_relaxed)
+              .is_valid()) {
         ++num_filled_entries;
       }
     }

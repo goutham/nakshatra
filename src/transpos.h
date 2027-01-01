@@ -32,8 +32,27 @@ struct TTEntry {
 
 static_assert(sizeof(TTEntry) == 16);
 
+// Each word is atomic. Readers must still validate the XOR signature because
+// the two words can come from different writes.
+struct TTSlot {
+  std::atomic<U64> zkey{0};
+  std::atomic<TTData> data{TTData{}};
+
+  TTEntry Load() const {
+    return {zkey.load(std::memory_order_relaxed),
+            data.load(std::memory_order_relaxed)};
+  }
+
+  void Store(const TTEntry& entry) {
+    data.store(entry.data, std::memory_order_relaxed);
+    zkey.store(entry.zkey, std::memory_order_relaxed);
+  }
+};
+
+static_assert(sizeof(TTSlot) == 16);
+
 struct TTBucket {
-  TTEntry tt_entries[4];
+  TTSlot tt_entries[4];
 };
 
 class TranspositionTable {
@@ -51,7 +70,7 @@ public:
 
 private:
   void Set(int score, NodeType node_type, int depth, U64 zkey, Move best_move,
-           TTEntry& t);
+           TTSlot& slot);
 
   int hash(const U64 key) const { return key % size_; }
 

@@ -4,6 +4,7 @@
 #include "transpos.h"
 #include "zobrist.h"
 #include <gtest/gtest.h>
+#include <thread>
 
 TEST(TransposTest, VerifyEntries) {
   Board board(Variant::ANTICHESS,
@@ -35,4 +36,28 @@ TEST(TransposTest, RefreshEpochProtectsEntryFromReplacement) {
   EXPECT_TRUE(t.Get(1));
   EXPECT_FALSE(t.Get(2));
   EXPECT_TRUE(t.Get(5));
+}
+
+TEST(TransposTest, ConcurrentBucketAccess) {
+  TranspositionTable t(1);
+  std::thread workers[4];
+  for (int i = 0; i < 4; ++i) {
+    workers[i] = std::thread([&t, i] {
+      for (int j = 0; j < 5000; ++j) {
+        const U64 key = (U64(i + 1) << 48) | (j % 8);
+        t.Put(i, NodeType::EXACT_NODE, 8, key, Move());
+        // Another worker may evict this position before the probe.
+        if (auto hit = t.Get(key)) {
+          EXPECT_EQ(i, hit->score);
+        }
+      }
+    });
+  }
+  for (auto& worker : workers) {
+    worker.join();
+  }
+  t.Put(42, NodeType::EXACT_NODE, 10, 1, Move());
+  auto hit = t.Get(1);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(42, hit->score);
 }
