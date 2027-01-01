@@ -5,6 +5,7 @@
 #include "move.h"
 #include "zobrist.h"
 
+#include <atomic>
 #include <cstdio>
 #include <optional>
 
@@ -59,11 +60,11 @@ private:
   const int size_;
   TTBucket* tt_buckets_;
   uint8_t epoch_ = 0;
-  uint64_t hits_ = 0;
-  uint64_t misses_ = 0;
-  uint64_t new_puts_ = 0;
-  uint64_t old_replace_ = 0;
-  uint64_t depth_replace_ = 0;
+  std::atomic<uint64_t> hits_{0};
+  std::atomic<uint64_t> misses_{0};
+  std::atomic<uint64_t> new_puts_{0};
+  std::atomic<uint64_t> old_replace_{0};
+  std::atomic<uint64_t> depth_replace_{0};
 };
 
 #endif
