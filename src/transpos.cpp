@@ -3,16 +3,17 @@
 #include "stopwatch.h"
 #include "zobrist.h"
 
+#include <bit>
 #include <iostream>
 #include <optional>
 
 uint64_t ZKey(const TTEntry& tt_entry) {
-  const uint64_t& data = reinterpret_cast<const uint64_t&>(tt_entry.data);
+  const auto data = std::bit_cast<uint64_t>(tt_entry.data);
   return tt_entry.zkey ^ data;
 }
 
 void SetZKey(int64_t zkey, TTEntry& tt_entry) {
-  const uint64_t data = reinterpret_cast<const uint64_t&>(tt_entry.data);
+  const auto data = std::bit_cast<uint64_t>(tt_entry.data);
   tt_entry.zkey = (zkey ^ data);
 }
 
